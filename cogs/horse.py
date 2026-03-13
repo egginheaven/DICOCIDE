@@ -44,12 +44,14 @@ class RacingCommands(commands.Cog):
                 choices.append(app_commands.Choice(name=name, value=name))
         return choices[:25]
 
+    """
     # 데이터 수동 새로고침 명령어
     @app_commands.command(name="경마동기화", description="경마 캐릭터 데이터를 구글 시트에서 새롭게 불러옵니다.")
     async def sync_racing_data(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         await self.load_racing_data()
         await interaction.followup.send(f"✅ 구글 시트에서 {len(self.char_data)}명의 캐릭터 데이터를 동기화했습니다.")
+    """
 
     # 메인 경마 명령어
     @app_commands.command(name="경마", description="선택한 캐릭터들로 경마를 진행합니다.")

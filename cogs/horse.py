@@ -4,7 +4,7 @@ from discord.ext import commands
 import random
 import asyncio
 from typing import List
-from database import spreadsheet
+from database import get_all_values
 
 # 경마 트랙 길이
 TRACK_LENGTH = 14
@@ -14,13 +14,12 @@ class RacingCommands(commands.Cog):
         self.bot = bot
         self.char_data = {}
         # 봇이 켜질 때 시트 데이터를 미리 불러옴
-        self.bot.loop.create_task(self.load_racing_data())
+        asyncio.create_task(self.load_racing_data())
 
     # 시트에서 데이터 읽어오기 함수
     async def load_racing_data(self):
         try:
-            worksheet = spreadsheet.worksheet("경마")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("경마")
             
             new_data = {}
             # 1행은 헤더이므로 제외하고 반복

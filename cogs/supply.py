@@ -3,7 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 import random
 from datetime import datetime, timezone, timedelta
-from database import spreadsheet
+from database import get_all_values
 
 # 기본 이미지 주소
 DEFAULT_IMAGE_URL = "https://imgur.com/EknpgY4.png" 
@@ -17,8 +17,7 @@ class SupplyCommands(commands.Cog):
         await interaction.response.defer() # 응답 대기 상태
 
         try:
-            worksheet = spreadsheet.worksheet("보급")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("보급")
 
             if len(rows) < 2:
                 await interaction.followup.send("❌ 보급 창고가 텅 비어 있습니다. 보급 시트에 데이터가 있는지 확인하세요.")

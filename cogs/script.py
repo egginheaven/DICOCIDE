@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 import random
-from database import spreadsheet
+from database import get_all_values, append_row
 
 # 모달 클래스 정의 (단어습득하는신살자)
 class MemeModal(discord.ui.Modal, title="봇에게 새로운 디어밈을 학습시킵니다."):
@@ -19,9 +19,7 @@ class MemeModal(discord.ui.Modal, title="봇에게 새로운 디어밈을 학습
         await interaction.response.defer()
 
         try:
-            worksheet = spreadsheet.worksheet("디어밈")
-            
-            worksheet.append_row([self.meme_input.value])
+            await append_row("디어밈", [self.meme_input.value])
 
             # 결과 안내 임베드 생성
             embed = discord.Embed(
@@ -48,8 +46,7 @@ class StoryMemeCommands(commands.Cog):
         await interaction.response.defer()
 
         try:
-            worksheet = spreadsheet.worksheet("스크립트")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("스크립트")
 
             if len(rows) < 2:
                 await interaction.followup.send("❌ 스크립트 시트에 데이터가 부족합니다.")
@@ -96,8 +93,7 @@ class StoryMemeCommands(commands.Cog):
         await interaction.response.defer()
 
         try:
-            worksheet = spreadsheet.worksheet("디어밈")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("디어밈")
 
             valid_cells =[]
 
@@ -136,8 +132,7 @@ class StoryMemeCommands(commands.Cog):
         await interaction.response.defer()
 
         try:
-            worksheet = spreadsheet.worksheet("한마디")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("한마디")
 
             valid_cells =[]
 

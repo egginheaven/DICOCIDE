@@ -1,10 +1,11 @@
+import asyncio
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 import datetime
 import os
 import re
-from database import spreadsheet
+from database import get_all_values
 
 class ScheduleCommands(commands.Cog):
     def __init__(self, bot):
@@ -16,7 +17,7 @@ class ScheduleCommands(commands.Cog):
         self.announce_channel_id = int(channel_id_str) if channel_id_str else None
 
         # 봇 시동할 때 일정 데이터 불러오기
-        self.bot.loop.create_task(self.load_schedule_data())
+        asyncio.create_task(self.load_schedule_data())
 
         # 지정된 시간에 알림 루프
         self.daily_anniversary.start()
@@ -24,8 +25,7 @@ class ScheduleCommands(commands.Cog):
     # 시트에서 일정 데이터 불러오기
     async def load_schedule_data(self):
         try:
-            worksheet = spreadsheet.worksheet("일정")
-            rows = worksheet.get_all_values()
+            rows = await get_all_values("일정")
 
             new_data = []
             for row in rows[1:]: # 1행은 헤더
@@ -104,6 +104,13 @@ class ScheduleCommands(commands.Cog):
 
     @tasks.loop(time=target_time)
     async def daily_anniversary(self):
+        # tasks.loop 안에서 예외가 나면 루프가 영구히 멈추므로 반드시 잡아준다.
+        try:
+            await self.send_daily_anniversary()
+        except Exception as e:
+            print(f"[일정 알림] 오류 발생 (내일 다시 시도합니다): {e!r}")
+
+    async def send_daily_anniversary(self):
         print("\n설정된 시간에 도달하여 알림 프로세스를 시작합니다.")
 
         # 채널 id 체크

@@ -1,0 +1,24 @@
+# systemd 서비스 템플릿 (deploy/setup_gcp.sh 가 USER / DIR 을 자동으로 채워서 설치합니다)
+[Unit]
+Description=DICOCIDE Discord Bot
+# 네트워크가 올라온 뒤에 시작
+After=network-online.target
+Wants=network-online.target
+# 재시작 횟수 제한 해제 (계속 실패해도 포기하지 않고 재시도)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python -u __DIR__/main.py
+# 어떤 이유로 꺼지든 10초 후 자동 재시작
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+# 메모리 부족 시 봇보다 다른 프로세스가 먼저 정리되도록
+OOMScoreAdjust=-500
+
+[Install]
+# 서버(VM)가 재부팅되어도 자동 시작
+WantedBy=multi-user.target

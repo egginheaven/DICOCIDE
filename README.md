@@ -14,29 +14,39 @@ discord.py를 기반으로 작동하며 구글 스프레드시트를 데이터�
 *   **TRPG 주사위 굴림 (/주사위)**: 일반적인 다면체 주사위(NdM) 및 더블크로스 3rd의 폭발형 주사위(NdxM) 굴림과 사칙연산을 지원합니다.
 *   **자동 일정 알림 (스케줄러)**: 매일 지정된 시간(한국 시간 기준)에 시트에 등록된 일정을 확인하고, 당일 일정 발생 시 지정된 디스코드 채널에 알림을 전송합니다.
 *   **데이터 동기화 (/동기화)**: 봇을 재시작하지 않고도 명령어 하나로 구글 시트의 변경된 데이터를 봇의 메모리로 갱신합니다.
+*   **마피아 게임 (/마피아, /마피아종료)**: 버튼으로 참가자를 모집해 마피아 게임을 진행합니다. 직업은 마피아·경찰·의사·시민이며, 7명 이상이면 마피아가 2명이 됩니다. 직업 확인·밤 행동은 본인에게만 보이는 메시지로 처리되고, 낮에는 선택 메뉴로 투표합니다.
+*   **금칙어 게임 (/금칙어, /금칙어종료)**: 버튼으로 참가자를 모집한 뒤, 서로 다음 사람의 금칙어(2글자 이상)를 정해주거나(서로지정) 봇이 랜덤 배정합니다. 자기 금칙어는 본인만 모르며, 채팅에 자기 금칙어를 말하면 탈락합니다. 마지막 1명이 승리합니다.
 
 ## 프로젝트 구조
 
 ```text
 ├── cogs/
-│   ├── dice_cmd.py        # 주사위 굴림 명령어
-│   ├── ohaasa_cmd.py      # 오하아사 크롤링 명령어
-│   ├── racing_cmd.py      # 경마 미니게임 명령어
-│   ├── schedule_cmd.py    # 일정 자동 알림 및 동기화 명령어
-│   ├── story_meme_cmd.py  # 스토리 및 밈 출력/저장 명령어
-│   └── supply_cmd.py      # 보급품 추첨 명령어
+│   ├── dice.py            # 주사위 굴림 명령어
+│   ├── forbidden.py       # 금칙어 게임
+│   ├── horse.py           # 경마 미니게임 명령어
+│   ├── mafia.py           # 마피아 게임
+│   ├── ohaasa.py          # 오하아사 크롤링 명령어
+│   ├── schedule.py        # 일정 자동 알림 및 동기화 명령어
+│   ├── script.py          # 스토리 및 밈 출력/저장 명령어
+│   └── supply.py          # 보급품 추첨 명령어
+├── deploy/
+│   ├── dicocide.service   # systemd 서비스 템플릿 (자동 재시작)
+│   └── setup_gcp.sh       # GCP 서버 원클릭 세팅 스크립트
 ├── .env                   # 환경변수 (토큰, 시트 ID, 채널 ID 등)
 ├── .gitignore             # 깃허브 업로드 제외 목록
 ├── credentials.json       # 구글 API 서비스 계정 인증 키
 ├── database.py            # 구글 스프레드시트 연동 객체 모듈
+├── lobby.py               # 게임 참가자 모집 공용 버튼 UI
+├── requirements.txt       # 필요한 파이썬 패키지 목록
 └── main.py                # 봇 기본 설정 및 실행 파일
 ```
 
 ## 설치 및 실행 방법
 
 ### 1. 요구 사항
-*   Python 3.8 이상
+*   Python 3.10 이상
 *   디스코드 개발자 포털에서 발급받은 봇 토큰 (Bot, application.commands 권한 필요)
+*   **개발자 포털 > Bot > Privileged Gateway Intents > `MESSAGE CONTENT INTENT` 켜기** (금칙어 게임이 채팅을 읽기 위해 필요. 안 켜면 봇이 로그인하지 못합니다)
 *   구글 클라우드 콘솔에서 생성한 서비스 계정 키 (credentials.json)
 *   데이터베이스로 사용할 구글 스프레드시트 (해당 시트에 서비스 계정 이메일을 편집자로 초대해야 함)
 
@@ -45,7 +55,7 @@ discord.py를 기반으로 작동하며 구글 스프레드시트를 데이터�
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows의 경우: .venv\Scripts\activate
-pip install discord.py gspread python-dotenv aiohttp
+pip install -r requirements.txt
 ```
 
 ### 3. 환경 변수 설정
@@ -56,9 +66,82 @@ SPREADSHEET_ID=당신의_구글_스프레드시트_ID
 ANNOUNCE_CHANNEL_ID=일정_알림을_보낼_디스코드_채널_ID
 ```
 
-### 4. 봇 실행
+### 4. 봇 실행 (내 컴퓨터에서 테스트)
 ```bash
 python main.py
+```
+로그는 콘솔과 `logs/bot.log`에 함께 기록됩니다.
+
+## GCP 무료 서버에서 24시간 실행하기
+
+### 봇이 혼자 꺼지던 이유 (대표적인 원인)
+1. **SSH 창에서 `python main.py`로 실행** → SSH 창을 닫거나 연결이 끊기면 봇도 같이 꺼짐
+2. **메모리 부족(OOM)** → 무료 e2-micro는 램이 1GB뿐이라 리눅스가 봇 프로세스를 강제 종료
+3. **VM 재부팅/유지보수** → 서버가 재시작되면 봇을 다시 켜주는 장치가 없었음
+4. **시작 시 오류** (구글 시트 접속 실패 등) → 한 번 죽으면 다시 켜지지 않음
+
+→ 이 저장소는 **systemd 서비스**(꺼지면 10초 후 자동 재시작 + 서버 부팅 시 자동 시작)와 **스왑 메모리 1GB**로 위 문제를 모두 해결합니다.
+
+### 1단계. VM 만들기 (무료 등급 조건 꼭 지키기)
+1. [Google Cloud 콘솔](https://console.cloud.google.com/) 접속 → 새 프로젝트 생성 (결제 계정 연결 필요, 무료 범위 안에서는 청구되지 않음)
+2. **Compute Engine > VM 인스턴스 > 인스턴스 만들기** (처음이면 Compute Engine API 사용 설정)
+3. 아래처럼 설정합니다. **하나라도 다르면 요금이 나올 수 있습니다.**
+
+| 항목 | 값 |
+|---|---|
+| 리전 | `us-west1`(오리건), `us-central1`(아이오와), `us-east1`(사우스캐롤라이나) 중 하나 |
+| 머신 구성 | 시리즈 **E2** → 머신 유형 **e2-micro** (공유 코어, 메모리 1GB) |
+| 부팅 디스크 | OS **Debian 12**, 디스크 유형 **표준 영구 디스크(Standard persistent disk)**, 크기 **30GB 이하** |
+| 방화벽 | HTTP/HTTPS 체크 안 해도 됨 (봇은 들어오는 연결이 필요 없음) |
+| 기타 | 나머지는 기본값. 스팟(Spot)/선점형 VM은 **사용하지 않기** (수시로 꺼짐) |
+
+> ⚠️ 부팅 디스크 기본값이 **균형 있는 영구 디스크(Balanced)** 로 되어 있는 경우가 많은데, 이건 무료가 아닙니다. 반드시 **표준(Standard)** 으로 바꾸세요.
+> 💡 **결제 > 예산 및 알림**에서 예산을 1,000원 정도로 만들어 두면, 혹시 요금이 생길 때 메일로 알려줍니다.
+
+### 2단계. 서버 접속 & 봇 코드 받기
+VM 목록에서 **SSH** 버튼을 누르면 브라우저에 터미널이 열립니다.
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/egginheaven/DICOCIDE.git
+cd DICOCIDE
+```
+> 저장소가 비공개라면 비밀번호 자리에 GitHub **Personal Access Token**을 입력하세요. (GitHub > Settings > Developer settings > Personal access tokens)
+
+### 3단계. 비밀 파일 올리기 (.env, credentials.json)
+깃허브에 올라가지 않는 파일이라 직접 올려야 합니다.
+- SSH 창 오른쪽 위 **⚙️(또는 ⬆️) > 파일 업로드**로 `.env`, `credentials.json`을 올리면 홈 폴더(`~`)에 저장됩니다.
+```bash
+mv ~/.env ~/credentials.json ~/DICOCIDE/
+```
+- 또는 `nano ~/DICOCIDE/.env` 로 직접 내용을 붙여넣어도 됩니다. (저장: Ctrl+O → Enter, 종료: Ctrl+X)
+
+### 4단계. 세팅 스크립트 실행 (한 번만)
+```bash
+cd ~/DICOCIDE
+bash deploy/setup_gcp.sh
+```
+이 스크립트가 자동으로 해주는 일:
+- 파이썬/가상환경 설치 + `requirements.txt` 패키지 설치
+- 스왑 메모리 1GB 추가 (메모리 부족으로 꺼지는 것 방지)
+- systemd 서비스 `dicocide` 등록 → **꺼지면 10초 후 자동 재시작, 서버 재부팅 시 자동 시작**
+
+이제 SSH 창을 닫아도 봇은 계속 실행됩니다.
+
+### 자주 쓰는 명령어
+```bash
+sudo systemctl status dicocide      # 실행 상태 확인 (active (running) 이면 정상)
+journalctl -u dicocide -f           # 실시간 로그 보기 (Ctrl+C로 빠져나오기)
+journalctl -u dicocide -n 200       # 최근 로그 200줄
+sudo systemctl restart dicocide     # 재시작 (.env 수정 후 등)
+sudo systemctl stop dicocide        # 정지
+```
+
+### 코드 업데이트 반영하기
+```bash
+cd ~/DICOCIDE
+git pull
+.venv/bin/pip install -r requirements.txt
+sudo systemctl restart dicocide
 ```
 
 ## 데이터베이스 시트 구성 (참고사항)
@@ -69,3 +152,21 @@ python main.py
 *   **디어밈**: A열에 데이터만 입력 (헤더 없음)
 *   **경마**: [이름, 이모지_id] 열로 구성 (1행 헤더)
 *   **일정**: [이름, 날짜, 매년 반복 여부, 설명] 열로 구성 (1행 헤더)
+
+## 게임 설명
+
+### 마피아 (/마피아)
+1. `/마피아` → 모집 메시지의 **[참가]** 버튼으로 참여 (4~15명). 호스트가 **[시작]**
+2. **[내 직업 확인]** 버튼으로 자기 직업 확인 (본인에게만 보임). 마피아는 동료 마피아도 확인 가능
+3. **밤** (60초): **[밤 행동하기]** → 마피아는 제거 대상, 경찰은 조사 대상(즉시 결과 확인), 의사는 보호 대상 선택. 해당 직업이 모두 행동하면 바로 아침
+4. **낮** (150초): 토론 후 선택 메뉴로 투표. 최다 득표자 처형, 동률이면 처형 없음. 전원 투표 시 바로 종료
+5. 마피아 전멸 → 시민 승리 / 마피아 수 ≥ 나머지 생존자 수 → 마피아 승리. 종료 시 모든 직업 공개
+- 인원 구성: 마피아 1명(7명 이상이면 2명), 경찰 1명, 의사 1명, 나머지 시민
+- 시간·인원 기준은 `cogs/mafia.py` 맨 위 설정값에서 바꿀 수 있습니다.
+
+### 금칙어 (/금칙어)
+1. `/금칙어 방식:[서로지정|랜덤] 제한시간:[분, 0=무제한]` → 참가자 모집 (3~20명)
+2. 서로지정: **[금칙어 정하기]** 버튼 → 지정된 사람의 금칙어 입력 (2글자 이상, 180초 안에 안 정하면 랜덤)
+3. **[금칙어 보기]** 버튼으로 다른 사람들의 금칙어 확인 (자기 것은 ❓로 표시)
+4. 그 채널에서 자유롭게 대화. 자기 금칙어가 들어간 메시지를 보내면 탈락 (띄어쓰기·특수문자 무시)
+5. 마지막 1명이 승리. 시간이 끝나면 생존자 전원 승리. `/금칙어종료`로 언제든 끝내고 결과 공개

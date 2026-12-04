@@ -30,6 +30,7 @@ discord.py를 기반으로 작동하며 구글 스프레드시트를 데이터�
 │   ├── schedule.py        # 일정 자동 알림 및 동기화 명령어
 │   ├── script.py          # 스토리 및 밈 출력/저장 명령어
 │   ├── supply.py          # 보급품 추첨 명령어
+│   └── yangsechan.py      # 양세찬 게임
 ├── deploy/
 │   ├── dicocide.service   # systemd 서비스 템플릿 (자동 재시작)
 │   └── setup_gcp.sh       # GCP 서버 원클릭 세팅 스크립트

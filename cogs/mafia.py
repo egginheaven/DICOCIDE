@@ -27,6 +27,7 @@ MAX_PLAYERS = 15            # 최대 인원
 TWO_MAFIA_THRESHOLD = 7     # 이 인원 이상이면 마피아 2명
 NIGHT_TIME = 60             # 밤 제한 시간(초)
 DAY_TIME = 150              # 낮 토론+투표 제한 시간(초)
+VOTE_REMINDER = 20          # 투표 마감 몇 초 전에 리마인드(투표 메뉴 재전송)할지
 
 MAFIA, POLICE, DOCTOR, CITIZEN = "mafia", "police", "doctor", "citizen"
 ROLE_NAME = {MAFIA: "마피아", POLICE: "경찰", DOCTOR: "의사", CITIZEN: "시민"}
@@ -213,12 +214,32 @@ class MafiaGame:
         embed.add_field(name="생존자", value=self.alive_list_text(), inline=False)
         view = VoteView(self)
         msg = await self.channel.send(embed=embed, view=view)
+        posted = [(msg, view)]
+
+        # 1차 대기: 마감 VOTE_REMINDER초 전까지
+        first_wait = max(DAY_TIME - VOTE_REMINDER, 0)
         try:
-            await asyncio.wait_for(self.phase_event.wait(), timeout=DAY_TIME)
+            await asyncio.wait_for(self.phase_event.wait(), timeout=first_wait)
         except asyncio.TimeoutError:
-            pass
-        view.stop()
-        await _disable_view(msg, view)
+            # 투표 메시지가 채팅에 묻히지 않도록 맨 아래에 투표 메뉴를 다시 올림
+            not_voted = [m for m in self.alive if m.id not in self.votes]
+            mentions = " ".join(m.mention for m in not_voted)
+            remind = discord.Embed(
+                title=f"⏰ 투표 마감 {VOTE_REMINDER}초 전!",
+                description=(f"아직 투표하지 않은 사람: {mentions}\n"
+                             "아래 메뉴에서 바로 투표할 수 있습니다. (이미 투표했다면 변경도 가능)"),
+                color=0xFF8C00,
+            )
+            remind_view = VoteView(self)
+            remind_msg = await self.channel.send(embed=remind, view=remind_view)
+            posted.append((remind_msg, remind_view))
+            try:
+                await asyncio.wait_for(self.phase_event.wait(), timeout=DAY_TIME - first_wait)
+            except asyncio.TimeoutError:
+                pass
+        for m, v in posted:
+            v.stop()
+            await _disable_view(m, v)
         self.phase = "after_vote"
 
         # 집계 (기권 제외, 생존자 표만)

@@ -12,14 +12,13 @@
 ※ 채팅 감지를 위해 디스코드 개발자 포털에서 MESSAGE CONTENT INTENT를 켜야 합니다.
 """
 import asyncio
-import random
-import re
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from lobby import LobbyView
+from word_assign import WordAssigner, normalize
 
 # ===============================
 #  게임 설정
@@ -40,11 +39,6 @@ DEFAULT_WORDS = [
 ]
 
 
-def normalize(text: str) -> str:
-    """띄어쓰기/특수문자 제거 + 소문자화"""
-    return re.sub(r"[\W_]+", "", text).lower()
-
-
 class ForbiddenGame:
     def __init__(self, cog: "ForbiddenCommands", channel, host: discord.Member,
                  players: list[discord.Member], mode: str, time_limit: int):
@@ -59,23 +53,16 @@ class ForbiddenGame:
         self.eliminated: list[tuple[discord.Member, str]] = []  # (플레이어, 탈락 메시지)
         self.phase = "assign"
         self.task: asyncio.Task | None = None
-        self.assign_event = asyncio.Event()
         self.end_event = asyncio.Event()
-
         # 서로지정: players[i] 가 players[i+1] 의 금칙어를 정함
-        n = len(players)
-        self.assign_target: dict[int, discord.Member] = {players[i].id: players[(i + 1) % n] for i in range(n)}
+        self.assigner = WordAssigner(players, "금칙어", MIN_WORD_LEN, MAX_WORD_LEN, ASSIGN_TIME,
+                                     DEFAULT_WORDS, placeholder="예: 진짜, 근데, 아니 ...")
 
     def is_player(self, uid: int) -> bool:
         return any(p.id == uid for p in self.players)
 
     def is_alive(self, uid: int) -> bool:
         return any(p.id == uid for p in self.alive)
-
-    def random_word(self) -> str:
-        used = set(self.words.values())
-        pool = [w for w in DEFAULT_WORDS if w not in used] or DEFAULT_WORDS
-        return random.choice(pool)
 
     def words_text_for(self, uid: int) -> str:
         lines = []
@@ -91,10 +78,9 @@ class ForbiddenGame:
     async def run(self):
         try:
             if self.mode == "assign":
-                await self.assign_phase()
+                self.words = await self.assigner.run(self.channel, COLOR)
             else:
-                for p in self.players:
-                    self.words[p.id] = self.random_word()
+                self.words = self.assigner.assign_all_random()
 
             self.phase = "play"
             limit_text = f"제한 시간 {self.time_limit}분" if self.time_limit else "제한 시간 없음"
@@ -122,35 +108,6 @@ class ForbiddenGame:
         finally:
             self.phase = "end"
             self.cog.games.pop(self.channel.id, None)
-
-    async def assign_phase(self):
-        embed = discord.Embed(
-            title="✏️ 금칙어 정하기",
-            description=(f"각자 **[금칙어 정하기]** 버튼을 눌러 지정된 상대의 금칙어를 정해주세요. "
-                         f"({MIN_WORD_LEN}글자 이상, 제한 시간 {ASSIGN_TIME}초)\n"
-                         "누구의 금칙어를 정할지는 버튼을 누르면 알려드립니다.\n"
-                         "시간 안에 정하지 않으면 랜덤 단어가 배정됩니다."),
-            color=COLOR,
-        )
-        view = AssignView(self)
-        msg = await self.channel.send(embed=embed, view=view)
-        try:
-            await asyncio.wait_for(self.assign_event.wait(), timeout=ASSIGN_TIME)
-        except asyncio.TimeoutError:
-            pass
-        view.stop()
-        for item in view.children:
-            item.disabled = True
-        try:
-            await msg.edit(view=view)
-        except discord.HTTPException:
-            pass
-
-        missing = [p for p in self.players if p.id not in self.words]
-        for p in missing:
-            self.words[p.id] = self.random_word()
-        if missing:
-            await self.channel.send(f"⏰ 금칙어가 정해지지 않은 {len(missing)}명에게는 랜덤 단어가 배정되었습니다.")
 
     async def check_message(self, message: discord.Message):
         if self.phase != "play" or not self.is_alive(message.author.id):
@@ -204,53 +161,6 @@ class WordCheckView(discord.ui.View):
         else:
             text = self.game.words_text_for(interaction.user.id)
         await interaction.response.send_message(text, ephemeral=True)
-
-
-class AssignView(discord.ui.View):
-    def __init__(self, game: ForbiddenGame):
-        super().__init__(timeout=ASSIGN_TIME + 10)
-        self.game = game
-
-    @discord.ui.button(label="금칙어 정하기", style=discord.ButtonStyle.primary, emoji="✏️")
-    async def assign(self, interaction: discord.Interaction, button: discord.ui.Button):
-        game = self.game
-        if game.phase != "assign":
-            return await interaction.response.send_message("금칙어 정하기 시간이 끝났습니다.", ephemeral=True)
-        target = game.assign_target.get(interaction.user.id)
-        if not target:
-            return await interaction.response.send_message("이 게임의 참가자가 아닙니다.", ephemeral=True)
-        await interaction.response.send_modal(WordModal(game, target))
-
-
-class WordModal(discord.ui.Modal):
-    def __init__(self, game: ForbiddenGame, target: discord.Member):
-        super().__init__(title=f"{target.display_name[:30]} 님의 금칙어")
-        self.game = game
-        self.target = target
-        self.word = discord.ui.TextInput(
-            label=f"{target.display_name[:30]} 님의 금칙어 ({MIN_WORD_LEN}글자 이상)",
-            min_length=MIN_WORD_LEN, max_length=MAX_WORD_LEN,
-            placeholder="예: 진짜, 근데, 아니 ...",
-            default=game.words.get(target.id),
-        )
-        self.add_item(self.word)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        game = self.game
-        if game.phase != "assign":
-            return await interaction.response.send_message("금칙어 정하기 시간이 끝났습니다.", ephemeral=True)
-        word = self.word.value.strip()
-        if len(normalize(word)) < MIN_WORD_LEN:
-            return await interaction.response.send_message(
-                f"❌ 금칙어는 띄어쓰기·특수문자를 제외하고 {MIN_WORD_LEN}글자 이상이어야 합니다. 다시 눌러주세요.",
-                ephemeral=True)
-        game.words[self.target.id] = word
-        done = len(game.words)
-        await interaction.response.send_message(
-            f"✅ **{self.target.display_name}** 님의 금칙어를 **「{word}」** 로 정했습니다. "
-            f"(시간 내 다시 눌러 변경 가능 · {done}/{len(game.players)}명 완료)", ephemeral=True)
-        if done >= len(game.players):
-            game.assign_event.set()
 
 
 # ==========================================================

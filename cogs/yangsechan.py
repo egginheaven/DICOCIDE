@@ -162,6 +162,7 @@ class YangGame:
         embed = discord.Embed(
             title=f"🎯 {player.display_name} 님의 차례",
             description=(f"**❓ 질문하기** 또는 **🎯 정답 맞추기** 중 하나를 골라주세요. (제한 시간 {TURN_TIME}초)\n"
+                         f"다른 분들은 **🔎 [{player.display_name} 제시어 보기]** 로 제시어를 다시 확인할 수 있어요.\n"
                          f"남은 인원: {', '.join(p.display_name for p in self.remaining())}"),
             color=COLOR,
         )
@@ -238,6 +239,17 @@ def _has_batchim(word: str) -> bool:
     return False
 
 
+async def _show_turn_word(game: "YangGame", interaction: discord.Interaction, turn_no: int):
+    """이번 차례 플레이어의 제시어를 본인 제외 다른 사람에게만 보여줌 (본인에게만 보이는 메시지)"""
+    player = game.turn_player
+    if game.turn_no != turn_no or player is None:
+        return await interaction.response.send_message("이미 지난 차례입니다. 최신 메시지의 버튼을 눌러주세요.", ephemeral=True)
+    if interaction.user.id == player.id:
+        return await interaction.response.send_message("본인 제시어는 볼 수 없어요! 😉", ephemeral=True)
+    await interaction.response.send_message(
+        f"🔎 **{player.display_name}** 님의 제시어: **「{game.words.get(player.id, '?')}」**", ephemeral=True)
+
+
 async def _disable_view(msg: discord.Message, view: discord.ui.View):
     for item in view.children:
         item.disabled = True
@@ -273,6 +285,11 @@ class TurnView(InfoView):
         super().__init__(game)
         self.timeout = TURN_TIME + 10
         self.turn_no = turn_no
+        self.turn_word.label = f"{game.turn_player.display_name[:30]} 제시어 보기"
+
+    @discord.ui.button(label="이번 차례 제시어 보기", style=discord.ButtonStyle.secondary, emoji="🔎", row=0)
+    async def turn_word(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await _show_turn_word(self.game, interaction, self.turn_no)
 
     async def _check_turn(self, interaction: discord.Interaction) -> bool:
         g = self.game
@@ -352,6 +369,7 @@ class AnswerView(discord.ui.View):
         super().__init__(timeout=ANSWER_TIME + 10)
         self.game = game
         self.turn_no = turn_no
+        self.turn_word.label = f"{game.turn_player.display_name[:30]} 제시어 보기"
 
     def build_embed(self) -> discord.Embed:
         g = self.game
@@ -389,6 +407,10 @@ class AnswerView(discord.ui.View):
     @discord.ui.button(label="애매", style=discord.ButtonStyle.secondary, emoji="🤔")
     async def maybe(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._answer(interaction, "maybe")
+
+    @discord.ui.button(label="이번 차례 제시어 보기", style=discord.ButtonStyle.secondary, emoji="🔎", row=1)
+    async def turn_word(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await _show_turn_word(self.game, interaction, self.turn_no)
 
     @discord.ui.button(label="다음 차례로", style=discord.ButtonStyle.primary, emoji="▶️", row=1)
     async def next_turn(self, interaction: discord.Interaction, button: discord.ui.Button):

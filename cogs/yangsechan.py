@@ -1,6 +1,6 @@
 """
 양세찬 게임
-- /양세찬 [방식] [주제] : 참가자 모집 → 호스트가 시작
+- /양세찬 [방식] : 참가자 모집 → 호스트가 시작
     · 서로지정: 각자 다음 순서 사람의 제시어를 정해줌
     · 랜덤: 봇이 기본 단어 목록에서 무작위로 배정
 - /양세찬종료 : 진행 중인 게임 강제 종료 (제시어 공개)
@@ -46,14 +46,13 @@ ANSWER_LABEL = {"yes": "⭕ 예", "no": "❌ 아니오", "maybe": "🤔 애매"}
 
 class YangGame:
     def __init__(self, cog: "YangCommands", channel, host: discord.Member,
-                 players: list[discord.Member], mode: str, topic: str | None):
+                 players: list[discord.Member], mode: str):
         self.cog = cog
         self.channel = channel
         self.host = host
         self.players = list(players)
         random.shuffle(self.players)            # 턴 순서 무작위
         self.mode = mode
-        self.topic = topic
         self.words: dict[int, str] = {}
         self.finished: list[discord.Member] = []  # 정답 맞힌 순서
         self.turns_used: dict[int, int] = {p.id: 0 for p in self.players}
@@ -73,7 +72,7 @@ class YangGame:
         self.answer_view: discord.ui.View | None = None
 
         self.assigner = WordAssigner(self.players, "제시어", MIN_WORD_LEN, MAX_WORD_LEN, ASSIGN_TIME,
-                                     DEFAULT_WORDS, placeholder=f"주제: {topic}" if topic else "예: 기린, 떡볶이, 소방관 ...")
+                                     DEFAULT_WORDS, placeholder="예: 기린, 떡볶이, 소방관 ...")
 
     # ---------- 유틸 ----------
     def is_player(self, uid: int) -> bool:
@@ -119,16 +118,14 @@ class YangGame:
     async def run(self):
         try:
             if self.mode == "assign":
-                extra = f"\n\n📌 주제: **{self.topic}**" if self.topic else ""
-                self.words = await self.assigner.run(self.channel, COLOR, extra)
+                self.words = await self.assigner.run(self.channel, COLOR)
             else:
                 self.words = self.assigner.assign_all_random()
 
             order = " → ".join(p.display_name for p in self.players)
-            topic_text = f"📌 주제: **{self.topic}**\n" if self.topic else ""
             embed = discord.Embed(
                 title="🎭 양세찬 게임 시작!",
-                description=(f"{topic_text}모든 플레이어의 제시어가 정해졌습니다.\n"
+                description=("모든 플레이어의 제시어가 정해졌습니다.\n"
                              "**[제시어 보기]** 버튼으로 다른 사람들의 제시어를 확인하세요. (본인 것은 안 보입니다)\n\n"
                              "자기 차례에 **❓ 질문하기** 또는 **🎯 정답 맞추기** 중 하나를 할 수 있습니다.\n"
                              "질문은 예/아니오로 답할 수 있게 해주세요. 먼저 맞힐수록 높은 순위!"),
@@ -414,14 +411,13 @@ class YangCommands(commands.Cog):
 
     @app_commands.command(name="양세찬", description="참가자를 모집해 양세찬 게임(내 제시어 맞히기)을 시작합니다.")
     @app_commands.guild_only()
-    @app_commands.describe(방식="제시어를 정하는 방식", 주제="제시어 주제 (예: 동물, 음식, 연예인) - 서로지정 때 참고용")
+    @app_commands.describe(방식="제시어를 정하는 방식")
     @app_commands.choices(방식=[
         app_commands.Choice(name="서로지정 (다음 사람의 제시어를 정해줌)", value="assign"),
         app_commands.Choice(name="랜덤 (봇이 무작위 배정)", value="random"),
     ])
     async def yang(self, interaction: discord.Interaction,
-                   방식: app_commands.Choice[str] | None = None,
-                   주제: app_commands.Range[str, 1, 30] | None = None):
+                   방식: app_commands.Choice[str] | None = None):
         channel_id = interaction.channel_id
         if channel_id in self.games:
             return await interaction.response.send_message("❌ 이 채널에서 이미 양세찬 게임이 모집 중이거나 진행 중입니다.", ephemeral=True)
@@ -429,7 +425,7 @@ class YangCommands(commands.Cog):
         self.games[channel_id] = "lobby"
 
         async def on_start(inter: discord.Interaction, players: list[discord.Member]):
-            game = YangGame(self, inter.channel, inter.user, players, mode, 주제)
+            game = YangGame(self, inter.channel, inter.user, players, mode)
             self.games[channel_id] = game
             game.task = asyncio.create_task(game.run())
 
@@ -438,8 +434,7 @@ class YangCommands(commands.Cog):
                 self.games.pop(channel_id, None)
 
         mode_text = "서로지정" if mode == "assign" else "랜덤"
-        topic_text = f" · 주제: **{주제}**" if 주제 else ""
-        desc = (f"방식: **{mode_text}**{topic_text}\n"
+        desc = (f"방식: **{mode_text}**\n"
                 "내 제시어는 나만 모릅니다! 자기 차례에 질문 1개를 하거나 정답을 맞혀보세요.")
         view = LobbyView(interaction.user, "양세찬 게임", MIN_PLAYERS, MAX_PLAYERS,
                          on_start=on_start, on_close=on_close, description=desc, color=COLOR)

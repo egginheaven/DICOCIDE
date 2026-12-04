@@ -222,11 +222,11 @@ class MafiaGame:
             await asyncio.wait_for(self.phase_event.wait(), timeout=first_wait)
         except asyncio.TimeoutError:
             # 투표 메시지가 채팅에 묻히지 않도록 맨 아래에 투표 메뉴를 다시 올림
-            not_voted = [m for m in self.alive if m.id not in self.votes]
-            mentions = " ".join(m.mention for m in not_voted)
+            # 누가 투표했는지 드러나지 않도록 생존자 전원을 멘션
+            mentions = " ".join(m.mention for m in self.alive)
             remind = discord.Embed(
                 title=f"⏰ 투표 마감 {VOTE_REMINDER}초 전!",
-                description=(f"아직 투표하지 않은 사람: {mentions}\n"
+                description=(f"{mentions}\n"
                              "아래 메뉴에서 바로 투표할 수 있습니다. (이미 투표했다면 변경도 가능)"),
                 color=0xFF8C00,
             )
